@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="ko">
+	<head>
+		<title>서울 3D 건물 지도</title>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<link rel="icon" href="data:,">
+		<style>
+			body { margin: 0; overflow: hidden; color: #222; font: 14px/1.5 system-ui, "Malgun Gothic", sans-serif; }
+			[hidden] { display: none !important; }
+			canvas { display: block; touch-action: none; }
+			select, button { font: inherit; }
+
+			.card { position: absolute; box-sizing: border-box; padding: 8px 12px; border-radius: 8px; background: rgb(255 255 255 / .94); box-shadow: 0 1px 4px rgb(0 0 0 / .3); }
+			#panel { top: 10px; left: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; max-width: calc(100% - 20px); }
+			#info { top: 64px; left: 10px; width: 280px; }
+			#info h1 { margin: 0 24px 4px 0; font-size: 16px; }
+			#info dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 6px; }
+			#info dt { color: #666; }
+			#info dd { margin: 0; }
+			#close { position: absolute; top: 4px; right: 6px; border: 0; background: none; font-size: 18px; cursor: pointer; }
+			#legend { left: 10px; bottom: 10px; max-width: calc(100% - 20px); font-size: 12px; }
+			#ramp { width: 200px; height: 10px; }
+			#ticks { width: 200px; display: flex; justify-content: space-between; }
+			#legend i { display: inline-block; width: 10px; height: 10px; background: #b9bcc0; }
+			#legend i.supplied { box-sizing: border-box; border: 2px solid #00b8d9; background: none; }
+			#uses { display: flex; flex-wrap: wrap; gap: 0 10px; }
+			#uses i { box-sizing: border-box; margin-right: 4px; border: 1px solid #999; }
+			#source { color: #666; }
+			#status { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+
+			#route { top: 10px; right: 10px; width: 330px; }
+			#route h1 { margin: 0 24px 2px 0; font-size: 16px; }
+			#route p { margin: 0 0 6px; }
+			#route-close { position: absolute; top: 4px; right: 6px; border: 0; background: none; font-size: 18px; cursor: pointer; }
+			#route-kinds { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 12px; }
+			#route-kinds i { display: inline-block; width: 14px; height: 5px; margin: 0 4px 2px 0; border-radius: 2px; }
+			#route-graph { display: block; width: 100%; margin-top: 6px; font-size: 10px; fill: #555; }
+			#route-position { box-sizing: border-box; width: 100%; margin: 2px 0; }
+			#route-now { font-variant-numeric: tabular-nums; }
+			#route-play { padding: 6px 18px; border: 0; border-radius: 6px; background: #0a8f4d; color: #fff; font-weight: 600; cursor: pointer; }
+			#handlebar { position: absolute; left: 50%; bottom: 0; width: min(420px, 90vw); transform: translateX(-50%); transform-origin: 50% 100%; pointer-events: none; visibility: hidden; }
+			.riding #handlebar { visibility: visible; }
+			#route .note { margin: 6px 0 0; color: #666; font-size: 12px; }
+			#route-toggle[aria-pressed="true"] { background: #0a8f4d; color: #fff; }
+
+			@media (max-width: 1000px) and (min-width: 701px) { #route { top: 64px; } }
+			@media (max-width: 700px) {
+				#route { top: auto; bottom: 10px; right: 10px; width: calc(100% - 20px); }
+				.riding :is(#route-summary, #route-kinds, #route-graph, #route-flat) { display: none; }
+				.riding #handlebar { bottom: 205px; width: 70vw; }
+				#route:not([hidden]) ~ #legend, #info:not([hidden]) ~ #route { display: none; }
+				#info { top: auto; bottom: 10px; width: calc(100% - 20px); }
+				#info:not([hidden]) ~ #legend { display: none; }
+			}
+		</style>
+	</head>
+
+	<body>
+		<div id="panel" class="card">
+			<select id="places" aria-label="장소 이동"></select>
+			<select id="mode" aria-label="건물 색">
+				<option value="real">실제 느낌</option>
+				<option value="light">밝은 지도</option>
+				<option value="height">높이별 색</option>
+			</select>
+			<label><input id="relief" type="checkbox" checked> 땅 높낮이</label>
+			<label><input id="contours" type="checkbox" checked> 등고선</label>
+			<button id="route-toggle" type="button" aria-pressed="false" disabled>따릉이 경로</button>
+			<span id="loading" role="status"></span>
+			<a href="https://kangjinhozzio.github.io/my-web/">다른 작업</a>
+		</div>
+
+		<div id="info" class="card" hidden>
+			<button id="close" type="button" aria-label="닫기">×</button>
+			<h1 id="name"></h1>
+			<dl id="details"></dl>
+			<a id="roadview" target="_blank" rel="noopener">카카오 로드뷰로 보기</a>
+		</div>
+
+		<svg id="handlebar" viewBox="0 0 420 150" aria-hidden="true">
+			<path d="M40 62 Q110 40 170 66 L250 66 Q310 40 380 62" fill="none" stroke="#3b4045" stroke-width="9" stroke-linecap="round"/>
+			<path d="M28 60 L86 48 M334 48 L392 60" stroke="#17191b" stroke-width="17" stroke-linecap="round"/>
+			<path d="M92 60 L132 72 M328 60 L288 72" stroke="#8d959b" stroke-width="5" stroke-linecap="round"/>
+			<path d="M210 66 V150" stroke="#e9ecef" stroke-width="16"/>
+			<path d="M140 78 H280 L266 150 H154 Z" fill="#f1f3f5" fill-opacity=".92" stroke="#adb5bd" stroke-width="3"/>
+			<path d="M144 98 H276 M148 118 H272 M165 78 L172 150 M195 78 L197 150 M225 78 L223 150 M255 78 L248 150" stroke="#adb5bd" stroke-width="2.5"/>
+			<rect x="180" y="52" width="60" height="30" rx="8" fill="#0a8f4d"/>
+		</svg>
+
+		<div id="route" class="card" hidden>
+			<button id="route-close" type="button" aria-label="경로 닫기">×</button>
+			<h1>서울고사거리 ↔ 세빛섬 따릉이</h1>
+			<p id="route-summary"></p>
+			<div id="route-kinds"></div>
+			<svg id="route-graph" viewBox="0 0 300 85" role="img" aria-label="경로의 땅 높이"></svg>
+			<div id="route-flat" hidden>땅 높낮이를 켜면 높이 그래프가 보입니다</div>
+			<input id="route-position" type="range" min="0" value="0" aria-label="경로 위치">
+			<div id="route-now"></div>
+			<button id="route-play" type="button">▶ 달리기</button>
+			<select id="route-speed" aria-label="재생 속도"><option value="1">실제 속도</option><option value="3">3배</option><option value="6">6배</option><option value="20" selected>20배</option></select>
+			<button id="route-view" type="button">타고 가는 시점</button>
+			<button id="route-all" type="button">전체 보기</button>
+			<details class="note"><summary>안내와 출처 · © OpenStreetMap 기여자</summary>시간은 시속 15km, 끌고 갈 때 4km로 어림했고 신호 대기는 뺐습니다. 세빛섬에 들렀다가 같은 대여소로 돌아옵니다. 땅 높이 그래프는 20m 간격 자료라 고개에서는 실제 도로와 다를 수 있습니다. 공사·통제는 반영하지 않습니다.<br>차도를 빼고 자전거도로·보행로·횡단보도로만 이었습니다. 보행로에서는 내려서 끌고 가는 것으로 계산했습니다. 효령로 보도는 지도 자료에 없어 건물 외곽선으로 위치를 어림했습니다.<br>경로 자료 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 기여자, 대여소 서울특별시(2026-06)</details>
+		</div>
+
+		<div id="legend" class="card">
+			<div data-mode="real">건물 색은 용도·구조로 어림한 색이며 실제 외벽 색이 아닙니다</div>
+			<div data-mode="height">건물 높이(m)</div>
+			<div id="uses" data-mode="light"></div>
+			<div id="ramp" data-mode="height"></div>
+			<div id="ticks" data-mode="height"></div>
+			<div data-mode="height"><i></i> 높이 정보 없음(3.3m로 표시)</div>
+			<div data-mode="height"><i class="supplied"></i> 원본에 빠져 보충한 건물</div>
+			<div id="source">국토교통부 GIS건물통합정보 · 2026-12<br>보충: 높이 건축물대장·CTBUH, 외곽선·도로·강·녹지 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 기여자<br>땅 높이: 서울특별시 등고선·표고점(2023), 서울 밖은 <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles</a></div>
+		</div>
+
+		<div id="status" class="card" role="alert" hidden></div>
+
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+				}
+			}
+		</script>
+		<script type="module">
+			import * as THREE from 'three';
+			import { MapControls } from 'three/addons/controls/MapControls.js';
+			import { toLatLng, toPlane } from './js/epsg5186.js';
+			import { createBikeRoute } from './js/bike-route.js?v=6';
+
+			const DATA = 'data/buildings/';
+			const LOAD_RADIUS = 3000; // 이 거리 안의 타일을 불러온다(m)
+			const DROP_RADIUS = 4500; // 이 거리보다 멀어지면 지운다(m)
+			const PLACES = {
+				'여의도': [ 37.5230, 126.9265 ],
+				'광화문': [ 37.5725, 126.9769 ],
+				'강남역': [ 37.4979, 127.0276 ],
+				'삼성동 코엑스': [ 37.5115, 127.0595 ],
+				'도곡동 타워팰리스': [ 37.4885, 127.0530 ],
+				'잠실': [ 37.5125, 127.1025 ],
+				'홍대입구': [ 37.5570, 126.9245 ],
+				'목동': [ 37.5265, 126.8750 ]
+			};
+			// 높이(m)별 색. 사이 값은 섞는다.
+			const RAMP = [ [ 0, '#e9dfc7' ], [ 15, '#f0c987' ], [ 40, '#e58f65' ], [ 80, '#c4526b' ], [ 150, '#7a2f7d' ], [ 250, '#33205f' ] ];
+			const UNKNOWN_COLOR = new THREE.Color( '#b9bcc0' );
+			const SOURCE_TEXT = [ '', ' (층수로 추정)', '', ' (보충)' ];
+			const SUPPLIED = 3;
+			const $ = ( id ) => document.getElementById( id );
+
+			const rampColors = RAMP.map( ( [ h, c ] ) => [ h, new THREE.Color( c ) ] );
+			$( 'ramp' ).style.background = `linear-gradient(to right, ${ RAMP.map( ( r ) => r[ 1 ] ) })`;
+			$( 'ticks' ).append( ...RAMP.map( ( [ h ], i ) => Object.assign( document.createElement( 'span' ), { textContent: h + ( i === RAMP.length - 1 ? '+' : '' ) } ) ) );
+
+			function heightColor( height, target ) {
+
+				const i = rampColors.findIndex( ( [ h ] ) => height < h );
+				if ( i === - 1 ) return target.copy( rampColors.at( - 1 )[ 1 ] );
+				const [ h0, c0 ] = rampColors[ i - 1 ], [ h1, c1 ] = rampColors[ i ];
+				return target.lerpColors( c0, c1, ( height - h0 ) / ( h1 - h0 ) );
+
+			}
+
+			// 실제 느낌: 원본에 외벽 색이 없어 용도별로 서울에서 흔한 색 가운데 하나를 고른다.
+			// win = 창문 한 칸의 너비(m), 칸에서 창이 차지하는 너비와 높이의 비율
+			const palette = ( ...colors ) => colors.map( ( c ) => new THREE.Color( c ) );
+			const BRICK = palette( '#9a5d49', '#8b5243', '#a56b52', '#b08a6c', '#7d4d40', '#b79c80' );
+			const STONE = palette( '#c3bdb1', '#b3aca0', '#d0cabd', '#a9a6a0', '#bfae98' );
+			const FLAT_ROOF = palette( '#5f8a6b', '#6b9476', '#8f918d', '#a2a39f', '#7f8380', '#5a8068' ); // 녹색은 옥상 방수 페인트
+			const GRAY_ROOF = palette( '#8d908f', '#9c9e9b', '#7e8283' );
+			const HOUSE = { wall: STONE, roof: FLAT_ROOF, win: [ 3.2, 0.42, 0.42 ] };
+			const APARTMENT = { wall: palette( '#dedad0', '#d6cfc0', '#e4e2dc', '#cfd1cf', '#d9c9b4' ), roof: GRAY_ROOF, win: [ 4.2, 0.78, 0.52 ] };
+			const SHOP = { wall: palette( '#bdb6aa', '#a8a39b', '#cbc5b9', '#9b8f82', '#8f979b' ), roof: FLAT_ROOF, win: [ 3, 0.7, 0.5 ] };
+			const OFFICE = { wall: palette( '#b9b4aa', '#9fa5a8', '#c7c4bd', '#8a8f92' ), roof: GRAY_ROOF, win: [ 2.4, 0.78, 0.62 ] };
+			const GLASS_TOWER = { wall: palette( '#8fa3b0', '#7f95a3', '#a3b1b9', '#6f8592' ), roof: GRAY_ROOF, win: [ 1.8, 0.92, 0.84 ] };
+			const PUBLIC = { wall: palette( '#cfc4b0', '#b98f74', '#d5d0c5', '#a9755f' ), roof: FLAT_ROOF, win: [ 3.4, 0.66, 0.48 ] };
+			const FACTORY = { wall: palette( '#b7bec2', '#c6c8c5', '#a3acb1' ), roof: palette( '#5b7f9f', '#7e8f98', '#6b8a78', '#93989a' ), win: [ 6, 0.4, 0.25 ] };
+			const UNKNOWN = { wall: palette( '#b5b2ab', '#a9a7a1' ), roof: palette( '#a5a6a2', '#989a97' ), win: [ 1, 0, 0 ] };
+			const GLASS = '#3d525e';
+
+			// 밝은 지도: 용도별 옅은 색. 순서는 타일의 용도 번호(0 모름 ~ 6 공장·창고)와 같다.
+			const LIGHT_USES = [ [ '#dcdcda' ], [ '#f3e3cb', '주거' ], [ '#f3e3cb' ], [ '#f6d5cd', '상가·숙박' ], [ '#d3dff0', '업무·문화' ], [ '#d5e8df', '교육·의료·공공' ], [ '#dcd6e6', '공장·창고' ] ];
+			const lightColors = LIGHT_USES.map( ( [ c ] ) => new THREE.Color( c ) );
+			for ( const [ background, label = '정보 없음' ] of [ ...LIGHT_USES.filter( ( u ) => u[ 1 ] ), LIGHT_USES[ 0 ] ] ) {
+
+				const chip = document.createElement( 'i' );
+				chip.style.background = background;
+				const item = document.createElement( 'span' );
+				item.append( chip, label );
+				$( 'uses' ).append( item );
+
+			}
+
+			function pickLook( look, height, source ) {
+
+				if ( source === 2 ) return UNKNOWN;
+				const use = look >> 1, low = height < 25;
+				let style = [ low ? HOUSE : height < 60 ? SHOP : OFFICE, HOUSE, low ? HOUSE : APARTMENT, SHOP, OFFICE, PUBLIC, FACTORY ][ use ];
+				if ( ( use === 3 || use === 4 ) && height > 70 ) style = GLASS_TOWER;
+				return ( look & 1 ) && style === HOUSE ? { ...style, wall: BRICK } : style;
+
+			}
+
+			const renderer = new THREE.WebGLRenderer( { antialias: true } );
+			renderer.setPixelRatio( Math.min( devicePixelRatio, 2 ) );
+			document.body.prepend( renderer.domElement );
+
+			// 장면 좌표: x = 동쪽, y = 위, z = 남쪽. 원점은 서울 중심(EPSG:5186).
+			const ORIGIN = { x: 200000, y: 550000 };
+			const scene = new THREE.Scene();
+			scene.background = new THREE.Color( '#cfdde8' );
+			scene.fog = new THREE.Fog( '#cfdde8', 2500, 5000 );
+			scene.add( new THREE.HemisphereLight( '#ffffff', '#9aa3ad', 2 ) );
+			const sun = new THREE.DirectionalLight( '#fff4e0', 2 );
+			sun.position.set( - 0.6, 1, 0.5 );
+			scene.add( sun );
+
+			const ground = new THREE.Mesh( new THREE.PlaneGeometry( 80000, 80000 ).rotateX( - Math.PI / 2 ), new THREE.MeshBasicMaterial( { color: '#dfe3e2', depthWrite: false } ) );
+			ground.renderOrder = - 30; // 바닥은 깊이를 남기지 않고 먼저 그려, 겹친 면이 깜박이지 않게 한다
+			ground.position.y = - 0.5;
+			scene.add( ground );
+
+			const camera = new THREE.PerspectiveCamera( 50, 1, 5, 12000 );
+			const controls = new MapControls( camera, renderer.domElement );
+			controls.enableDamping = true;
+			controls.minDistance = 80;
+			controls.maxDistance = 4000;
+			controls.maxPolarAngle = Math.PI * 0.47;
+
+			const material = new THREE.MeshLambertMaterial( { vertexColors: true, flatShading: true, side: THREE.DoubleSide } );
+			const colorMode = { value: 1 }; // 0 높이별, 1 실제 느낌, 2 밝은 지도, 3 항공사진
+			function dressBuilding( shader ) { // this = 타일마다 따로 만든 재질
+
+				Object.assign( shader.uniforms, this.userData.roof );
+				shader.uniforms.colorMode = colorMode;
+				shader.uniforms.glass = { value: new THREE.Color( GLASS ) };
+				shader.vertexShader = shader.vertexShader
+					.replace( '#include <common>', `#include <common>
+						attribute vec3 realColor, lightColor;
+						attribute vec2 cell, win;
+						varying vec3 vReal, vLight;
+						varying vec2 vCell, vWin;
+						varying vec3 vPlace;` )
+					.replace( '#include <begin_vertex>', `#include <begin_vertex>
+						vReal = realColor; vLight = lightColor; vCell = cell; vWin = win; vPlace = position;` );
+				shader.fragmentShader = shader.fragmentShader
+					.replace( '#include <common>', `#include <common>
+						uniform float colorMode, roofReady;
+						uniform sampler2D roofPhoto;
+						varying vec3 vPlace;
+						uniform vec3 glass;
+						varying vec3 vReal, vLight;
+						varying vec2 vCell, vWin;` )
+					.replace( '#include <color_fragment>', `#include <color_fragment>
+						if ( colorMode > 2.5 && roofReady > 0.5 && abs( normalize( cross( dFdx( vPlace ), dFdy( vPlace ) ) ).y ) > 0.7 ) {
+
+							// 지붕은 항공사진 색 그대로 보여준다.
+							diffuseColor.rgb = vec3( 0.0 );
+							totalEmissiveRadiance = texture2D( roofPhoto, vec2( vPlace.x, - vPlace.z ) / 1000.0 ).rgb;
+
+						} else if ( colorMode > 1.5 && colorMode < 2.5 ) {
+
+							diffuseColor.rgb = vLight;
+
+						} else if ( colorMode > 0.5 ) {
+
+							// 멀어서 창 한 칸이 화소보다 작아지면 평균색으로 바꿔 깜박임을 막는다.
+							vec2 px = max( fwidth( vCell ), vec2( 1e-4 ) );
+							vec2 cover = clamp( ( vWin * 0.5 + px * 0.5 - abs( fract( vCell ) - 0.5 ) ) / px, 0.0, 1.0 );
+							vec2 far = smoothstep( vec2( 0.35 ), vec2( 0.9 ), px );
+							cover = mix( cover, vWin, far ) * step( 0.01, vWin );
+							float shade = fract( sin( dot( floor( vCell ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+							vec3 pane = glass * mix( 0.7 + shade * 0.9, 1.15, max( far.x, far.y ) );
+							diffuseColor.rgb = mix( vReal, pane, cover.x * cover.y );
+
+						}` );
+
+			};
+
+			const outlineMaterial = new THREE.LineBasicMaterial( { color: '#00b8d9' } );
+
+			// ---- 땅 높이 ----
+
+			let bikeRoute = null;
+			let dem = null, relief = true; // dem = { x, y, step, columns, rows, values }
+
+			// 장면 좌표의 땅 높이(해발 m). 평면으로 볼 때는 0
+			function groundAt( x, z ) {
+
+				if ( ! dem || ! relief ) return 0;
+				const u = ( x + ORIGIN.x - dem.x ) / dem.step, v = ( ORIGIN.y - z - dem.y ) / dem.step;
+				const i = Math.min( dem.columns - 2, Math.max( 0, Math.floor( u ) ) ), j = Math.min( dem.rows - 2, Math.max( 0, Math.floor( v ) ) );
+				const s = Math.min( 1, Math.max( 0, u - i ) ), t = Math.min( 1, Math.max( 0, v - j ) ), at = j * dem.columns + i, { values } = dem;
+				return ( ( values[ at ] * ( 1 - s ) + values[ at + 1 ] * s ) * ( 1 - t ) + ( values[ at + dem.columns ] * ( 1 - s ) + values[ at + dem.columns + 1 ] * s ) * t ) / 10;
+
+			}
+
+			async function loadTerrain() {
+
+				try {
+
+					const response = await fetch( 'data/terrain.bin', { cache: 'no-cache' } );
+					if ( ! response.ok ) throw new Error( 'terrain.bin: ' + response.status );
+					const buffer = await response.arrayBuffer(), [ x, y, step, columns, rows ] = new Int32Array( buffer, 0, 5 );
+					dem = { x, y, step, columns, rows, values: new Int16Array( buffer, 20 ) };
+
+				} catch ( error ) {
+
+					console.error( error ); // 땅 높이가 없으면 평면으로 보여준다
+					relief = $( 'relief' ).checked = false;
+					$( 'relief' ).disabled = $( 'contours' ).disabled = true;
+
+				}
+
+			}
+
+			// ---- 타일 ----
+
+			const tiles = new Map(); // key → { mesh, starts, sources, heights } 또는 불러오는 중이면 {}
+			let index = null, loading = 0;
+
+			function buildTile( key, data ) {
+
+				const position = [], color = [], indices = [], starts = [], sources = [], heights = [], grounds = [], outline = [];
+				const realColor = [], lightColor = [], cell = [], win = [];
+				const c = new THREE.Color();
+				const [ tx, ty ] = key.split( '_' ).map( Number );
+				const left = tx * index.tileSize - ORIGIN.x, front = ORIGIN.y - ty * index.tileSize;
+
+				for ( let p = 0; p < data.length; ) {
+
+					const height = data[ p ++ ] / 10, code = data[ p ++ ], ringCount = data[ p ++ ], source = code & 3;
+					starts.push( indices.length / 3 );
+					sources.push( source );
+					heights.push( height );
+					source === 2 ? c.copy( UNKNOWN_COLOR ) : heightColor( height, c );
+
+					// 같은 건물은 늘 같은 색이 되도록 위치로 고른다.
+					const seed = Math.abs( data[ p + 1 ] * 73 + data[ p + 2 ] * 151 );
+					const style = pickLook( code >> 2, height, source );
+					const wall = style.wall[ seed % style.wall.length ], top = style.roof[ ( seed >> 3 ) % style.roof.length ];
+					const light = source === 2 ? lightColors[ 0 ] : lightColors[ code >> 3 ];
+					const tone = 0.92 + ( seed % 17 ) / 100;
+					const floors = Math.max( 1, Math.round( height / 3.3 ) );
+
+					// 건물 높이는 둘레 땅의 평균에서 재고, 벽은 가장 낮은 땅보다 조금 아래까지 내려 뜨지 않게 한다.
+					let ground = 0, lowest = Infinity;
+					const count = data[ p ];
+					for ( let i = 0; i < count; i ++ ) {
+
+						const level = groundAt( left + data[ p + 1 + i * 2 ] / 10, front - data[ p + 2 + i * 2 ] / 10 );
+						ground += level / count;
+						lowest = Math.min( lowest, level );
+
+					}
+
+					grounds.push( ground );
+					const bottom = relief && dem ? lowest - 1 : 0, roofY = ground + height;
+					const under = ( bottom - ground ) / height * floors;
+
+					const shapes = []; // 바깥 링과 그 뒤에 오는 구멍을 묶는다
+
+					for ( let r = 0; r < ringCount; r ++ ) {
+
+						const n = data[ p ++ ], points = [];
+
+						for ( let i = 0; i < n; i ++ ) points.push( new THREE.Vector2( data[ p ++ ] / 10, data[ p ++ ] / 10 ) );
+
+						const lengths = points.map( ( point, i ) => point.distanceTo( points[ ( i + 1 ) % n ] ) );
+						const longest = Math.max( ...lengths );
+
+						for ( let i = 0; i < n; i ++ ) {
+
+							// 벽마다 꼭짓점 네 개를 따로 두어야 창문 칸이 모서리에서 끊긴다.
+							const a = position.length / 3, length = lengths[ i ];
+							const bays = Math.round( length / style.win[ 0 ] );
+							// 판상형 아파트의 옆면에는 보통 창이 없다.
+							const blank = bays === 0 || ( style === APARTMENT && length > 7 && length < longest * 0.35 );
+
+							for ( const [ point, u ] of [ [ points[ i ], 0 ], [ points[ ( i + 1 ) % n ], bays ] ] ) {
+
+								position.push( point.x, bottom, - point.y, point.x, roofY, - point.y );
+								color.push( c.r * 0.8, c.g * 0.8, c.b * 0.8, c.r, c.g, c.b );
+								for ( const k of [ tone * 0.8, tone ] ) realColor.push( wall.r * k, wall.g * k, wall.b * k );
+								for ( const k of [ 0.78, 0.95 ] ) lightColor.push( light.r * k, light.g * k, light.b * k );
+								cell.push( u, under, u, floors );
+								for ( let k = 0; k < 2; k ++ ) win.push( blank ? 0 : style.win[ 1 ], blank ? 0 : style.win[ 2 ] );
+
+							}
+
+							indices.push( a, a + 1, a + 2, a + 2, a + 1, a + 3 );
+							if ( source === SUPPLIED ) outline.push( a + 1, a + 3 );
+
+						}
+
+						const ring = { points, first: position.length / 3 };
+						for ( const point of points ) {
+
+							position.push( point.x, roofY, - point.y );
+							color.push( c.r, c.g, c.b );
+							realColor.push( top.r * tone, top.g * tone, top.b * tone );
+							lightColor.push( light.r, light.g, light.b );
+							cell.push( 0, 0 );
+							win.push( 0, 0 );
+
+						}
+
+						if ( THREE.ShapeUtils.area( points ) < 0 || shapes.length === 0 ) shapes.push( [ ring ] );
+						else shapes.at( - 1 ).push( ring );
+
+					}
+
+					for ( const rings of shapes ) {
+
+						const roof = rings.flatMap( ( ring ) => ring.points.map( ( _, i ) => ring.first + i ) );
+						const faces = THREE.ShapeUtils.triangulateShape( rings[ 0 ].points, rings.slice( 1 ).map( ( ring ) => ring.points ) );
+						for ( const face of faces ) indices.push( ...face.map( ( i ) => roof[ i ] ) );
+
+					}
+
+				}
+
+				const geometry = new THREE.BufferGeometry();
+				geometry.setAttribute( 'position', new THREE.Float32BufferAttribute( position, 3 ) );
+				const bytes = ( values, size ) => new THREE.BufferAttribute( Uint8Array.from( values, ( v ) => Math.min( 255, Math.round( v * 255 ) ) ), size, true );
+				geometry.setAttribute( 'color', bytes( color, 3 ) );
+				geometry.setAttribute( 'realColor', bytes( realColor, 3 ) );
+				geometry.setAttribute( 'lightColor', bytes( lightColor, 3 ) );
+				geometry.setAttribute( 'win', bytes( win, 2 ) );
+				geometry.setAttribute( 'cell', new THREE.Float32BufferAttribute( cell, 2 ) );
+				geometry.setIndex( indices );
+
+				const skin = material.clone();
+				skin.userData.roof = { roofPhoto: { value: null }, roofReady: { value: 0 } };
+				skin.onBeforeCompile = dressBuilding;
+				const mesh = new THREE.Mesh( geometry, skin );
+				mesh.position.set( left, 0, front );
+				mesh.userData.key = key;
+
+				if ( outline.length ) {
+
+					// 보충한 건물은 지붕 테두리로 구분한다.
+					const lines = new THREE.BufferGeometry();
+					lines.setAttribute( 'position', geometry.attributes.position );
+					lines.setIndex( outline );
+					mesh.add( new THREE.LineSegments( lines, outlineMaterial ) );
+					mesh.children[ 0 ].visible = colorMode.value === 0;
+
+				}
+
+				scene.add( mesh );
+				return { mesh, starts, sources, heights, grounds };
+
+			}
+
+			async function loadTile( key ) {
+
+				const slot = {};
+				tiles.set( key, slot );
+				loading ++;
+
+				try {
+
+					const response = await fetch( DATA + key + '.bin?v=' + index.version );
+					if ( ! response.ok ) throw new Error( key + ': ' + response.status );
+					const data = new Int16Array( await response.arrayBuffer() );
+					if ( tiles.get( key ) === slot ) Object.assign( slot, buildTile( key, data ) );
+
+				} catch ( error ) {
+
+					console.error( error );
+					slot.failed = true;
+
+				} finally {
+
+					loading --;
+					updateTiles();
+
+				}
+
+			}
+
+			function tileDistance( key ) {
+
+				const [ tx, ty ] = key.split( '_' ).map( Number ), size = index.tileSize;
+				return Math.hypot( ( tx + 0.5 ) * size - ORIGIN.x - controls.target.x, ORIGIN.y - ( ty + 0.5 ) * size - controls.target.z );
+
+			}
+
+			function updateTiles() {
+
+				for ( const [ key, slot ] of tiles ) {
+
+					if ( tileDistance( key ) < DROP_RADIUS ) continue;
+					if ( slot.mesh ) {
+
+						scene.remove( slot.mesh );
+						slot.mesh.traverse( ( o ) => o.geometry.dispose() );
+
+					}
+
+					if ( selection?.key === key ) select( null );
+					tiles.delete( key );
+
+				}
+
+				const wanted = Object.keys( index.tiles )
+					.filter( ( key ) => ! tiles.has( key ) && tileDistance( key ) < LOAD_RADIUS )
+					.sort( ( a, b ) => tileDistance( a ) - tileDistance( b ) );
+				for ( const key of wanted.slice( 0, Math.max( 0, 4 - loading ) ) ) loadTile( key );
+
+				updateTerrain();
+
+				const failed = [ ...tiles.values() ].some( ( slot ) => slot.failed );
+				$( 'loading' ).textContent = loading ? '건물 불러오는 중…' : failed ? '일부 건물을 불러오지 못했습니다' : '';
+
+			}
+
+			// ---- 도로·강·녹지 ----
+
+			const LAND_COLORS = { 0: '#64805a', 1: '#a9a878', 2: '#86a470', 3: '#5d8799', 4: '#94a676', 5: '#d3c5a0', 10: '#8d8f8e', 11: '#747779', 12: '#66696c', 13: '#5b5e62' };
+			const LIGHT_LAND_COLORS = { 0: '#a3cd92', 1: '#e4e3bd', 2: '#b9dca2', 3: '#93c9ea', 4: '#cbe3b4', 5: '#f0e2bd', 10: '#ffffff', 11: '#ffe88a', 12: '#ffcb45', 13: '#f39a45' };
+			const landMaterials = {}; // 종류 → 재질
+			const LAND_CELL = 4000; // 화면 밖을 건너뛸 수 있게 이 크기로 나눈다(m)
+			const land = new THREE.Group(), bridges = new THREE.Group();
+			scene.add( land, bridges );
+
+			function buildLand( data ) {
+
+				const parts = new Map(); // 종류/칸 → { position, indices }
+				const partOf = ( kind, x, y ) => {
+
+					const key = kind + '/' + Math.floor( x / LAND_CELL ) + '/' + Math.floor( y / LAND_CELL );
+					if ( ! parts.has( key ) ) parts.set( key, { kind, position: [], indices: [] } );
+					return parts.get( key );
+
+				};
+
+				for ( let p = 0; p < data.length; ) {
+
+					const kind = data[ p ++ ];
+					const readPoints = () => Array.from( { length: data[ p ++ ] }, () => new THREE.Vector2( data[ p ++ ] / 10, data[ p ++ ] / 10 ) );
+
+					if ( kind < 10 ) {
+
+						const rings = Array.from( { length: data[ p ++ ] }, readPoints );
+						const { position, indices } = partOf( kind, rings[ 0 ][ 0 ].x, rings[ 0 ][ 0 ].y );
+						const first = position.length / 3;
+						const faces = THREE.ShapeUtils.triangulateShape( rings[ 0 ], rings.slice( 1 ) );
+						for ( const { x, y } of rings.flat() ) position.push( x, 0, - y );
+						for ( const [ a, b, c ] of faces ) indices.push( first + a, first + b, first + c );
+						continue;
+
+					}
+
+					const half = data[ p ++ ] / 20, levels = [];
+					const points = kind < 20 ? readPoints() : Array.from( { length: data[ p ++ ] }, () => {
+
+						const point = new THREE.Vector2( data[ p ++ ] / 10, data[ p ++ ] / 10 );
+						levels.push( data[ p ++ ] / 10 );
+						return point;
+
+					} );
+					const last = points.length - 1;
+					const { position, indices } = partOf( kind, points[ 0 ].x, points[ 0 ].y );
+					const first = position.length / 3;
+
+					for ( let i = 0; i <= last; i ++ ) {
+
+						// 꺾이는 곳은 앞뒤 방향의 가운데로 벌리고, 양 끝은 교차로가 비지 않게 조금 늘인다.
+						const before = points[ Math.max( i, 1 ) ].clone().sub( points[ Math.max( i, 1 ) - 1 ] ).normalize();
+						const after = points[ Math.min( i, last - 1 ) + 1 ].clone().sub( points[ Math.min( i, last - 1 ) ] ).normalize();
+						const along = before.clone().add( after ).normalize();
+						const spread = half / Math.max( 0.5, along.dot( after ) );
+						const extend = i === 0 ? - half * 0.6 : i === last ? half * 0.6 : 0;
+						const x = points[ i ].x + along.x * extend, y = points[ i ].y + along.y * extend;
+						const level = levels[ i ] ?? 0;
+						position.push( x - along.y * spread, level, - ( y + along.x * spread ), x + along.y * spread, level, - ( y - along.x * spread ) );
+						if ( i ) { const a = first + i * 2; indices.push( a - 2, a - 1, a, a, a - 1, a + 1 ); }
+
+					}
+
+				}
+
+				for ( const { kind, position, indices } of parts.values() ) {
+
+					landMaterials[ kind ] ??= new THREE.MeshBasicMaterial( { side: THREE.DoubleSide, depthWrite: false } );
+					const geometry = new THREE.BufferGeometry();
+					geometry.setAttribute( 'position', new THREE.Float32BufferAttribute( position, 3 ) );
+					geometry.setIndex( indices );
+					const mesh = new THREE.Mesh( geometry, landMaterials[ kind ] );
+					mesh.renderOrder = kind - 20;
+					( kind < 20 ? land : bridges ).add( mesh );
+
+				}
+
+				setMode( $( 'mode' ).value );
+
+			}
+
+			// ---- 솟은 땅 ----
+			// 도로·강·녹지를 위에서 내려다본 그림으로 만들어 1km 땅 조각에 입힌다. 가까운 조각일수록 그림이 곱다.
+
+			const TERRAIN_RADIUS = 5500;
+			const landScene = new THREE.Scene();
+			const overhead = new THREE.OrthographicCamera( - 500, 500, 500, - 500, 1, 200 );
+			overhead.up.set( 0, 0, - 1 );
+			const terrain = new Map(); // key → { mesh, target, size, dirty }
+			const contourStyle = { value: new THREE.Vector4( 0, 0, 0, 1 ) }; // 색과 진하기
+			const { maxTextureSize } = renderer.capabilities;
+			const phone = matchMedia( '(max-width: 700px)' ).matches;
+
+			function addContours( shader ) {
+
+				shader.uniforms.contourStyle = contourStyle;
+				shader.vertexShader = shader.vertexShader
+					.replace( '#include <common>', '#include <common>\nvarying float vLevel;' )
+					.replace( '#include <begin_vertex>', '#include <begin_vertex>\nvLevel = position.y;' );
+				shader.fragmentShader = shader.fragmentShader
+					.replace( '#include <common>', `#include <common>
+						uniform vec4 contourStyle;
+						varying float vLevel;
+						float contour( float gap, float width ) {
+
+							float level = vLevel / gap, px = fwidth( level );
+							if ( px < 1e-5 ) return 0.0;
+							// 선 사이가 몇 화소보다 좁아지면 뭉치지 않게 지운다.
+							return ( 1.0 - smoothstep( width - 0.5, width + 0.5, abs( fract( level - 0.5 ) - 0.5 ) / px ) ) * ( 1.0 - smoothstep( 0.12, 0.3, px ) );
+
+						}` )
+					.replace( '#include <fog_fragment>', `gl_FragColor.rgb = mix( gl_FragColor.rgb, contourStyle.rgb, contourStyle.a * max( contour( 10.0, 0.7 ) * 0.55, contour( 50.0, 1.2 ) ) );
+						#include <fog_fragment>` );
+
+			}
+
+			function terrainGeometry( tx, ty ) {
+
+				const n = 1000 / dem.step, position = [], uv = [], shade = [], indices = [];
+				const left = tx * 1000 - ORIGIN.x, front = ORIGIN.y - ty * 1000, sunlight = sun.position.clone().normalize(), normal = new THREE.Vector3();
+
+				for ( let j = 0; j <= n; j ++ ) for ( let i = 0; i <= n; i ++ ) {
+
+					const x = left + i * dem.step, z = front - j * dem.step;
+					position.push( i * dem.step, groundAt( x, z ), - j * dem.step );
+					uv.push( i / n, j / n );
+					normal.set( groundAt( x - dem.step, z ) - groundAt( x + dem.step, z ), 2 * dem.step, groundAt( x, z - dem.step ) - groundAt( x, z + dem.step ) ).normalize();
+					const light = THREE.MathUtils.clamp( 0.45 + 0.55 * normal.dot( sunlight ) / sunlight.y, 0.5, 1.2 ); // 평지는 1
+					shade.push( light, light, light );
+					if ( i < n && j < n ) { const a = j * ( n + 1 ) + i, b = a + n + 1; indices.push( a, a + 1, b, b, a + 1, b + 1 ); }
+
+				}
+
+				const geometry = new THREE.BufferGeometry();
+				geometry.setAttribute( 'position', new THREE.Float32BufferAttribute( position, 3 ) );
+				geometry.setAttribute( 'uv', new THREE.Float32BufferAttribute( uv, 2 ) );
+				geometry.setAttribute( 'color', new THREE.Float32BufferAttribute( shade, 3 ) );
+				geometry.setIndex( indices );
+				return geometry;
+
+			}
+
+			function removeTerrain( key ) {
+
+				const slot = terrain.get( key );
+				scene.remove( slot.mesh );
+				slot.mesh.geometry.dispose();
+				slot.mesh.material.dispose();
+				slot.target?.dispose();
+				terrain.delete( key );
+
+			}
+
+			// 항공사진: 가까울수록 자세한 사진을 쓴다. [ 거리(m), 그림 크기, 사진 단계 ]
+			const PHOTO_LEVELS = [ [ 750, 4096, 19 ], [ 1500, 2048, 18 ], [ 2800, 1024, 17 ], [ Infinity, 512, 16 ] ].map( ( [ d, size, zoom ] ) => phone ? [ d, size / 2, zoom - 1 ] : [ d, size, zoom ] );
+			let photo = false; // 항공사진 모드는 지도 키가 필요해 공개판에서 뺐다
+
+			function updateTerrain() {
+
+				const needed = relief || photo;
+				for ( const key of terrain.keys() ) if ( ! needed || tileDistance( key ) > TERRAIN_RADIUS + 1500 ) removeTerrain( key );
+				if ( ! dem || ! needed ) return;
+
+				const cx = Math.floor( ( controls.target.x + ORIGIN.x ) / 1000 ), cy = Math.floor( ( ORIGIN.y - controls.target.z ) / 1000 ), reach = Math.ceil( TERRAIN_RADIUS / 1000 );
+				for ( let tx = cx - reach; tx <= cx + reach; tx ++ ) for ( let ty = cy - reach; ty <= cy + reach; ty ++ ) {
+
+					const key = tx + '_' + ty, distance = tileDistance( key );
+					if ( distance > TERRAIN_RADIUS ) continue;
+					const level = PHOTO_LEVELS.find( ( l ) => distance < l[ 0 ] );
+					const size = photo ? level[ 1 ] : Math.min( maxTextureSize, ( distance < 1300 ? 2048 : distance < 2800 ? 1024 : 512 ) / ( phone ? 2 : 1 ) );
+					let slot = terrain.get( key );
+
+					if ( ! slot ) {
+
+						const surface = new THREE.MeshBasicMaterial( { vertexColors: ! photo } ); // 사진에는 이미 그늘이 있다
+						surface.onBeforeCompile = addContours;
+						slot = { mesh: new THREE.Mesh( terrainGeometry( tx, ty ), surface ), size: 0 };
+						slot.mesh.position.set( tx * 1000 - ORIGIN.x, 0, ORIGIN.y - ty * 1000 );
+						slot.mesh.visible = false; // 그림이 준비되면 보인다
+						scene.add( slot.mesh );
+						terrain.set( key, slot );
+
+					}
+
+					if ( photo ) {
+
+						// 자세한 사진은 메모리를 많이 써서 멀어지면 낮춘다.
+						if ( size > slot.size || slot.size === PHOTO_LEVELS[ 0 ][ 1 ] && distance > 1600 ) { slot.size = size; slot.zoom = level[ 2 ]; }
+						continue;
+
+					}
+
+					if ( size > slot.size ) { slot.size = size; slot.dirty = true; }
+
+				}
+
+			}
+
+			// 가장자리를 다듬는 데 메모리가 많이 들어, 크기별로 하나만 두고 그린 뒤 조각으로 옮긴다.
+			const drafts = new Map(), copyScene = new THREE.Scene(), copyCamera = new THREE.OrthographicCamera( - 1, 1, 1, - 1, 0, 1 );
+			const copy = new THREE.Mesh( new THREE.PlaneGeometry( 2, 2 ), new THREE.MeshBasicMaterial( { depthTest: false, depthWrite: false, fog: false, toneMapped: false } ) );
+			copyScene.add( copy );
+			function draftOf( size ) {
+
+				if ( ! drafts.has( size ) ) drafts.set( size, new THREE.WebGLRenderTarget( size, size, { depthBuffer: false, samples: 4, colorSpace: THREE.SRGBColorSpace } ) );
+				return drafts.get( size );
+
+			}
+
+			function paintTerrain() { // 한 번에 몰리지 않게 화면마다 몇 조각씩 그린다
+
+				const waiting = [ ...terrain ].filter( ( [ , slot ] ) => slot.dirty ).sort( ( a, b ) => tileDistance( a[ 0 ] ) - tileDistance( b[ 0 ] ) ).slice( 0, 4 );
+				for ( const [ , slot ] of waiting ) {
+
+					if ( slot.target?.width !== slot.size ) {
+
+						slot.target?.dispose();
+						slot.target = new THREE.WebGLRenderTarget( slot.size, slot.size, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, colorSpace: THREE.SRGBColorSpace, anisotropy: 8 } );
+						slot.mesh.material.map = slot.target.texture;
+						slot.mesh.material.needsUpdate = true;
+
+					}
+
+					const { x, z } = slot.mesh.position;
+					overhead.position.set( x + 500, 100, z - 500 );
+					overhead.lookAt( x + 500, 0, z - 500 );
+					const draft = draftOf( slot.size );
+					renderer.setRenderTarget( draft );
+					renderer.render( landScene, overhead );
+					if ( ! copy.material.map ) copy.material.needsUpdate = true;
+					copy.material.map = draft.texture;
+					renderer.setRenderTarget( slot.target );
+					renderer.render( copyScene, copyCamera );
+					renderer.setRenderTarget( null );
+					slot.dirty = false;
+					slot.mesh.visible = true;
+
+				}
+
+			}
+
+			function applyRelief() {
+
+				relief = $( 'relief' ).checked && !! dem;
+				$( 'contours' ).disabled = ! relief;
+				( relief ? landScene : scene ).add( land );
+				bridges.scale.y = relief ? 1 : 1e-6;
+				for ( const mesh of bridges.children ) mesh.material.depthWrite = relief;
+				ground.position.y = relief ? - 40 : - 0.5;
+
+			}
+
+			$( 'relief' ).addEventListener( 'change', () => {
+
+				applyRelief();
+				select( null );
+				for ( const { mesh } of tiles.values() ) if ( mesh ) { scene.remove( mesh ); mesh.traverse( ( o ) => o.geometry.dispose() ); }
+				tiles.clear();
+				for ( const key of [ ...terrain.keys() ] ) removeTerrain( key ); // 땅 모양을 다시 만든다
+				updateTiles();
+				bikeRoute?.rebuild();
+
+			} );
+			$( 'contours' ).addEventListener( 'change', () => setMode( $( 'mode' ).value ) );
+
+			async function loadLand() {
+
+				try {
+
+					const response = await fetch( 'data/land.bin', { cache: 'no-cache' } );
+					if ( ! response.ok ) throw new Error( 'land.bin: ' + response.status );
+					buildLand( new Int32Array( await response.arrayBuffer() ) );
+
+				} catch ( error ) {
+
+					console.error( error ); // 바닥 색이 없어도 건물은 볼 수 있다
+
+				}
+
+			}
+
+			// ---- 건물 선택 ----
+
+			let selection = null;
+			const highlight = new THREE.Mesh( new THREE.BufferGeometry(), new THREE.MeshBasicMaterial( { color: '#1677ff', transparent: true, opacity: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: - 2, polygonOffsetUnits: - 2 } ) );
+			scene.add( highlight );
+
+			async function select( hit ) {
+
+				selection = null;
+				highlight.visible = false;
+				$( 'info' ).hidden = true;
+				if ( ! hit ) return;
+
+				const key = hit.object.userData.key, tile = tiles.get( key );
+				let id = tile.starts.findIndex( ( start ) => start > hit.faceIndex ) - 1;
+				if ( id < 0 ) id = tile.starts.length - 1;
+				const current = selection = { key, id };
+
+				const { geometry } = tile.mesh;
+				const from = tile.starts[ id ] * 3, to = ( tile.starts[ id + 1 ] ?? geometry.index.count / 3 ) * 3;
+				highlight.geometry.dispose();
+				highlight.geometry = new THREE.BufferGeometry().setAttribute( 'position', geometry.attributes.position.clone() );
+				highlight.geometry.setIndex( [ ...geometry.index.array.subarray( from, to ) ] );
+				highlight.position.copy( tile.mesh.position );
+				highlight.visible = true;
+
+				tile.info ??= fetch( DATA + key + '.json?v=' + index.version ).then( ( response ) => response.json() );
+				let info;
+				try {
+
+					info = await tile.info;
+
+				} catch ( error ) {
+
+					console.error( error );
+					tile.info = undefined;
+
+				}
+
+				if ( selection !== current ) return;
+				showInfo( info?.[ id ], tile.heights[ id ], tile.sources[ id ], hit.point, tile.grounds[ id ] );
+
+			}
+
+			function showInfo( row, height, source, point, level ) {
+
+				const [ dong = '', lot = '', name = '', block = '', use = '', structure = '', approved = '', area = 0, floors = 0, basement = 0, , heightSource = '', outlineSource = '', note = '' ] = row ?? [];
+				const unknown = '정보 없음';
+				$( 'name' ).textContent = row ? ( [ name, block !== name && block ].filter( ( t ) => /[\p{L}\p{N}]/u.test( t || '' ) ).join( ' ' ) || '이름 없는 건물' ) : '건물 정보를 불러오지 못했습니다';
+
+				const rows = row ? {
+					'주소': dong + ' ' + lot,
+					'높이': source === 2 ? unknown : height.toFixed( 1 ) + 'm' + SOURCE_TEXT[ source ],
+					'층수': floors || basement ? [ floors && '지상 ' + floors + '층', basement && '지하 ' + basement + '층' ].filter( Boolean ).join( ' / ' ) : unknown,
+					...( relief && { '땅 높이': '해발 약 ' + Math.round( level ) + 'm' } ),
+					'용도': use || unknown,
+					'구조': structure || unknown,
+					[ source === SUPPLIED && approved.length === 4 ? '완공' : '사용승인' ]: approved || unknown,
+					'연면적': area ? area.toLocaleString() + '㎡' : unknown
+				} : {};
+				$( 'details' ).replaceChildren( ...Object.entries( rows ).flatMap( ( [ k, v ] ) => [
+					Object.assign( document.createElement( 'dt' ), { textContent: k } ),
+					Object.assign( document.createElement( 'dd' ), { textContent: v } )
+				] ) );
+
+				for ( const [ label, value ] of [ [ '높이 출처', heightSource ], [ '외곽선', outlineSource ], [ '참고', note ] ] ) {
+
+					if ( ! value ) continue;
+					const dd = document.createElement( 'dd' );
+					dd.append( value.startsWith( 'https://' )
+						? Object.assign( document.createElement( 'a' ), { href: value, target: '_blank', rel: 'noopener', textContent: new URL( value ).hostname.replace( 'www.', '' ) } )
+						: value );
+					$( 'details' ).append( Object.assign( document.createElement( 'dt' ), { textContent: label } ), dd );
+
+				}
+
+				const [ lat, lng ] = toLatLng( point.x + ORIGIN.x, ORIGIN.y - point.z );
+				$( 'roadview' ).href = `https://map.kakao.com/link/roadview/${ lat.toFixed( 6 ) },${ lng.toFixed( 6 ) }`;
+				$( 'info' ).hidden = false;
+
+			}
+
+			const raycaster = new THREE.Raycaster();
+			let down = null;
+			renderer.domElement.addEventListener( 'pointerdown', ( e ) => { down = e.isPrimary ? [ e.clientX, e.clientY ] : null; } );
+			renderer.domElement.addEventListener( 'pointerup', ( e ) => {
+
+				// 끌기는 지도 이동이므로 거의 움직이지 않았을 때만 선택으로 본다.
+				if ( ! down || Math.hypot( e.clientX - down[ 0 ], e.clientY - down[ 1 ] ) > 5 ) return;
+				raycaster.setFromCamera( new THREE.Vector2( e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2 ), camera );
+				const hit = raycaster.intersectObjects( [ ...tiles.values(), ...terrain.values() ].flatMap( ( t ) => t.mesh ?? [] ), false )[ 0 ];
+				select( hit?.object.userData.key ? hit : null ); // 산에 가린 건물은 고르지 않는다
+
+			} );
+			$( 'close' ).addEventListener( 'click', () => select( null ) );
+
+			// ---- 건물 색 ----
+
+			function setMode( mode ) {
+
+				const [ code, groundColor, sky, landColors, lineColor ] = {
+					height: [ 0, '#dfe3e2', '#cfdde8', null, '#7f8a90' ],
+					real: [ 1, '#b7b6ae', '#bcd3e6', LAND_COLORS, '#4c4232' ],
+					light: [ 2, '#ecebe6', '#dcebf5', LIGHT_LAND_COLORS, '#a9814f' ],
+					photo: [ 3, '#8d938a', '#c3d6e6', null, '#ffffff' ]
+				}[ mode ];
+				colorMode.value = code;
+				if ( photo !== ( code === 3 ) ) {
+
+					photo = code === 3;
+					for ( const key of [ ...terrain.keys() ] ) removeTerrain( key );
+					if ( index ) updateTerrain();
+
+				}
+
+				land.visible = bridges.visible = !! landColors;
+				if ( landColors ) for ( const kind in landMaterials ) landMaterials[ kind ].color.set( landColors[ kind ] ?? landColors[ kind - 10 ] );
+				ground.material.color.set( groundColor );
+				scene.background.set( sky );
+				landScene.background = ground.material.color;
+				const line = new THREE.Color( lineColor ).convertLinearToSRGB(); // 색 변환이 끝난 뒤에 섞는다
+				contourStyle.value.set( line.r, line.g, line.b, $( 'contours' ).checked ? ( photo ? 0.35 : 0.75 ) : 0 );
+				for ( const slot of terrain.values() ) slot.dirty = true;
+				scene.fog.color.copy( scene.background );
+				for ( const { mesh } of tiles.values() ) if ( mesh?.children[ 0 ] ) mesh.children[ 0 ].visible = code === 0;
+				for ( const element of document.querySelectorAll( '[data-mode]' ) ) element.hidden = element.dataset.mode !== mode;
+
+			}
+
+			$( 'mode' ).addEventListener( 'change', ( e ) => setMode( e.target.value ) );
+			// 주소에 ?color=light, height, real 을 붙이면 그 색으로 시작한다.
+			const color = new URLSearchParams( location.search ).get( 'color' );
+			if ( [ ...$( 'mode' ).options ].some( ( option ) => option.value === color ) ) $( 'mode' ).value = color;
+			setMode( $( 'mode' ).value );
+
+			// ---- 이동 ----
+
+			function goTo( lat, lng ) {
+
+				const [ x, y ] = toPlane( lat, lng );
+				controls.target.set( x - ORIGIN.x, 0, ORIGIN.y - y );
+				controls.target.y = groundAt( controls.target.x, controls.target.z );
+				camera.position.copy( controls.target ).add( new THREE.Vector3( - 350, 750, 1100 ) );
+				controls.update();
+				if ( index ) updateTiles();
+
+			}
+
+			$( 'places' ).append( ...Object.keys( PLACES ).map( ( name ) => new Option( name ) ) );
+			$( 'places' ).addEventListener( 'change', ( e ) => goTo( ...PLACES[ e.target.value ] ) );
+
+			function resize() {
+
+				camera.aspect = innerWidth / innerHeight;
+				camera.updateProjectionMatrix();
+				renderer.setSize( innerWidth, innerHeight );
+
+			}
+
+			addEventListener( 'resize', resize );
+			resize();
+
+			// 카카오맵에서 넘어올 때 #위도,경도
+			const start = location.hash.slice( 1 ).split( ',' ).map( Number );
+			if ( start.length === 2 && start.every( Number.isFinite ) ) {
+
+				$( 'places' ).prepend( new Option( '카카오맵 위치' ) );
+				$( 'places' ).selectedIndex = 0;
+				PLACES[ '카카오맵 위치' ] = start;
+
+			}
+
+			goTo( ...PLACES[ $( 'places' ).value ] );
+
+			try {
+
+				const terrainReady = loadTerrain();
+				const response = await fetch( DATA + 'index.json', { cache: 'no-cache' } );
+				if ( ! response.ok ) throw new Error( 'index.json: ' + response.status );
+				index = await response.json();
+				await terrainReady;
+				applyRelief();
+				goTo( ...PLACES[ $( 'places' ).value ] );
+				loadLand().then( applyRelief );
+				createBikeRoute( { scene, camera, controls, groundAt, origin: ORIGIN, refresh: updateTiles } )
+					.then( ( r ) => { bikeRoute = r; } )
+					.catch( ( error ) => { console.error( error ); $( 'route-toggle' ).title = '경로 자료를 불러오지 못했습니다'; } );
+				let lastX = Infinity, lastZ = Infinity;
+				controls.addEventListener( 'change', () => {
+
+					if ( Math.hypot( controls.target.x - lastX, controls.target.z - lastZ ) < 200 ) return;
+					lastX = controls.target.x;
+					lastZ = controls.target.z;
+					updateTiles();
+
+				} );
+
+			} catch ( error ) {
+
+				console.error( error );
+				$( 'status' ).textContent = '건물 자료를 불러오지 못했습니다. data/buildings 폴더와 웹 서버를 확인하세요.';
+				$( 'status' ).hidden = false;
+
+			}
+
+			let lastTime = performance.now();
+			renderer.setAnimationLoop( ( now ) => {
+
+				const riding = bikeRoute?.update( Math.max( 0, now - lastTime ) / 1000 );
+				lastTime = now;
+
+				// 보는 곳의 땅 높이를 따라 오르내리고, 카메라가 산속으로 들어가지 않게 한다.
+				if ( ! riding ) {
+
+					const climb = ( groundAt( controls.target.x, controls.target.z ) - controls.target.y ) * 0.12;
+					controls.target.y += climb;
+					camera.position.y += climb;
+					controls.update();
+					camera.position.y = Math.max( camera.position.y, groundAt( camera.position.x, camera.position.z ) + 15 );
+
+				}
+
+				paintTerrain();
+				renderer.render( scene, camera );
+
+			} );
+		</script>
+	</body>
+</html>
