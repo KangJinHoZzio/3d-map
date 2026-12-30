@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>서울 3D 지도</title>
+  <meta name="description" content="서울의 건물을 입체로 둘러보고 따릉이 경로를 달려 보는 3D 지도의 소개입니다.">
+  <meta name="theme-color" content="#F5F7F7">
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="fonts/NadeulmokSans-Bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="page.css">
+</head>
+<body>
+  <header class="intro wrap">
+    <h1>서울 3D 지도</h1>
+    <p>건물 사이를 둘러보고 따릉이로 달려 보는 지도</p>
+  </header>
+
+  <main class="wrap">
+    <figure><a href="./"><img src="images/map.webp" width="1280" height="720" alt="서울 3D 지도 열기. 여러 높이의 건물과 도로가 입체로 보인다."></a></figure>
+    <div class="body">
+      <div>
+        <p>공공 건물 자료로 서울의 건물을 입체로 세우고, 땅의 높낮이와 도로, 강, 녹지를 더했습니다. 건물을 누르면 높이와 층수, 용도가 나옵니다.</p>
+        <p>서울고사거리에서 세빛섬까지 가는 따릉이 경로도 있습니다. 자전거 눈높이로 달리며 경로의 높낮이를 볼 수 있습니다. 같은 길을 위에서 내려다본 영상도 만들었습니다.</p>
+        <h2>만들며 배운 것</h2>
+        <p>서울 전체를 한 번에 불러오지 않고, 보고 있는 곳에서 3km 안의 건물만 불러옵니다. 덕분에 설치나 별도 서버 없이 브라우저에서 바로 열립니다.</p>
+        <p class="note">건물 색과 창문은 어림한 모습입니다. 공사와 통제는 반영하지 않으므로 길 안내로 쓰지 마세요. 처음 열 때 약 10MB를 내려받습니다.</p>
+      </div>
+      <div class="side">
+        <dl>
+          <div><dt>경로</dt><dd>세빛섬까지 4.2km, 약 26분</dd></div>
+          <div><dt>영상</dt><dd>60초, 30배속, 소리 없음</dd></div>
+          <div><dt>기기</dt><dd>PC와 휴대폰 브라우저</dd></div>
+          <div><dt>도구</dt><dd>three.js</dd></div>
+        </dl>
+        <ul class="links">
+          <li><a data-video href="./">지도 열기</a></li>
+          <li><a data-video href="https://drive.google.com/file/d/16B4-K2_Iow0QH7ULy2x-YlTbvNTYI7w_/view">따릉이 영상 보기</a></li>
+          <li><a href="https://github.com/KangJinHoZzio/3d-map">코드와 자료 출처</a></li>
+        </ul>
+      </div>
+    </div>
+  </main>
+
+  <footer class="wrap">
+    <h2>자료 출처</h2>
+    <p>국토교통부 GIS건물통합정보와 건축물대장, 서울특별시 등고선·표고점, 브이월드 항공사진(따릉이 영상에만 사용), © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 기여자, Terrain Tiles. 자세한 조건은 <a href="https://github.com/KangJinHoZzio/3d-map#readme">3d-map 저장소</a>에 있습니다.</p>
+    <p class="more"><a href="https://kangjinhozzio.github.io/mypage/">다른 작업 보기</a><a href="https://github.com/KangJinHoZzio/3d-map">GitHub 저장소</a></p>
+  </footer>
+</body>
+</html>

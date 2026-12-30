@@ -3,7 +3,9 @@
 서울의 건물을 3D로 보고, 서울고사거리에서 세빛섬까지 따릉이 경로를 달려 볼 수 있는 지도입니다.
 
 - 지도 열기: https://kangjinhozzio.github.io/3d-map/
-- 다른 영상 작업: https://kangjinhozzio.github.io/my-web/
+- 지도 소개: https://kangjinhozzio.github.io/3d-map/about.html
+
+![지도 주소 QR 코드](docs/qr.png)
 
 ## 직접 실행하기
 
